@@ -1,0 +1,44 @@
+// 1. Defina a Região de Interesse (ROI)
+var BR = ee.FeatureCollection("users/charlestiarini/pa_br_municipios_250_2013_ibge")
+var codIBGE = '3304557'
+var municipio = BR.filterMetadata('CD_GEOCMU', 'equals', codIBGE)
+var roi = municipio
+// 2. Defina os parâmetros de busca
+var dataInicio = '2024-11-01';
+var dataFim = '2025-03-10';
+var maxNuvens = 10; 
+
+// 3. Acesse a coleção Landsat 8 (Coleção 2, Nível 2)
+var colecaoLandsat = ee.ImageCollection("LANDSAT/LC08/C02/T1_L2")
+  .filterBounds(roi)
+  .filterDate(dataInicio, dataFim)
+  .filter(ee.Filter.lt('CLOUD_COVER', maxNuvens));
+
+// Selecione a imagem com menos nuvens
+var melhorImagem = colecaoLandsat.sort('CLOUD_COVER').first();
+
+// 4. Função para aplicar os fatores de escala
+// Importante: ela corrige apenas as bandas SR_B e ST_B. 
+// As bandas de qualidade (QA) não sofrem alteração e continuam guardadas na imagem.
+function applyScaleFactors(image) {
+  var opticalBands = image.select('SR_B.').multiply(0.0000275).add(-0.2);
+  var thermalBands = image.select('ST_B.*').multiply(0.00341802).add(149.0);
+  return image.addBands(opticalBands, null, true)
+              .addBands(thermalBands, null, true);
+}
+
+var imagemCorrigida = applyScaleFactors(melhorImagem);
+var imagemParaExportar = imagemCorrigida.toFloat();
+// 5. Configuração para Exportar TODAS as bandas para o Google Drive
+var areaExportacao = roi
+
+Export.image.toDrive({
+  image: imagemParaExportar, // Sem o .select(), ele exportará o arquivo completo com as ~12 bandas
+  description: 'Landsat8_Todas_Bandas_e_QA',
+  folder: 'GEE_Exportacoes', 
+  scale: 30, 
+  region: areaExportacao,
+  maxPixels: 1e13
+});
+
+print(melhorImagem)
